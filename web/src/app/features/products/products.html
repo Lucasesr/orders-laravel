@@ -1,0 +1,40 @@
+<section class="page" aria-labelledby="products-title">
+  <header class="page-head">
+    <h1 id="products-title">{{ i18n.t('products.title') }}</h1>
+  </header>
+
+  <div class="toolbar">
+    <div class="field grow">
+      <label for="product-q">{{ i18n.t('products.search') }}</label>
+      <input id="product-q" type="search" [value]="search()" (change)="setSearch($any($event.target).value)" (keydown.enter)="setSearch($any($event.target).value)">
+    </div>
+  </div>
+
+  @if (error()) {
+    <p class="problem" role="alert">{{ error() }}</p>
+  } @else if (loading() && products().length === 0) {
+    <p class="muted" role="status">{{ i18n.t('app.loading') }}</p>
+  } @else if (products().length === 0) {
+    <p class="empty">{{ i18n.t('products.empty') }}</p>
+  } @else {
+    <p class="muted small num" aria-live="polite">{{ i18n.t('products.count', { count: i18n.number(products().length) }) }}</p>
+    <ul class="products">
+      @for (p of products(); track p.id) {
+        <li class="product">
+          <div>
+            <p class="strong">{{ p.name }}</p>
+            <p class="muted small num">{{ p.sku }} · {{ i18n.money(p.priceCents) }}</p>
+            <p class="muted small num">{{ i18n.t('products.threshold', { count: i18n.number(p.lowStockThreshold) }) }}</p>
+          </div>
+          <div class="stock">
+            <span class="num strong">{{ i18n.number(p.stock) }}</span>
+            <span class="small muted">{{ i18n.t('products.stock') }}</span>
+            @if (p.stock <= p.lowStockThreshold) {
+              <span class="badge-low">{{ i18n.t('products.low') }}</span>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+  }
+</section>

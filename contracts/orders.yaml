@@ -1,0 +1,143 @@
+openapi: 3.1.0
+info:
+  title: Orders API (demonstração)
+  version: 1.0.0
+  description: >
+    Gestão de pedidos. Consumida pela interface Angular e pelo app Flutter.
+    Valores monetários em centavos de BRL. Usuários de demonstração:
+    manager@example.com e seller@example.com, senha "demo-password".
+    Precedência de erros: 401, 403, 404, 422, 409. O campo code é estável e é por ele que
+    os clientes decidem; title e detail são só informativos.
+servers: [{ url: http://localhost:4720/api }]
+security: [{ bearer: [] }]
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string, format: email }, password: { type: string } } } } } }
+      responses:
+        '200': { description: ok, content: { application/json: { schema: { type: object, required: [token, user], properties: { token: { type: string }, user: { $ref: '#/components/schemas/User' } } } } } }
+        '401': { description: invalid_credentials, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /auth/logout:
+    post: { operationId: logout, responses: { '204': { description: ok }, '401': { $ref: '#/components/responses/Problem' } } }
+  /me:
+    get: { operationId: me, responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }, '401': { $ref: '#/components/responses/Problem' } } }
+  /customers:
+    get: { operationId: listCustomers, responses: { '200': { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Customer' } } } } } } }
+  /products:
+    get:
+      operationId: listProducts
+      parameters: [{ name: search, in: query, schema: { type: string, maxLength: 100 } }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Product' } } } } }, '422': { $ref: '#/components/responses/Problem' } }
+  /orders:
+    get:
+      operationId: listOrders
+      description: Mais recentes primeiro. search casa com número do pedido ou nome do cliente.
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: ok, content: { application/json: { schema: { type: object, required: [data, meta], properties: { data: { type: array, items: { $ref: '#/components/schemas/Order' } }, meta: { $ref: '#/components/schemas/PageMeta' } } } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createOrder
+      description: Cria em pending_approval, sem mexer no estoque. O preço vem do produto. Mesma Idempotency-Key e corpo devolve o original (200); corpo diferente, 409 idempotency_conflict.
+      parameters: [{ name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 255 } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [customerId, items], properties: { customerId: { type: string }, items: { type: array, minItems: 1, maxItems: 100, items: { type: object, required: [productId, quantity], properties: { productId: { type: string }, quantity: { type: integer, minimum: 1 } } } } } } } }
+      responses:
+        '200': { description: repetição, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '201': { description: criado, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }, '404': { $ref: '#/components/responses/Problem' } }
+  /orders/{id}/approve:
+    post:
+      operationId: approveOrder
+      description: >
+        Só manager (403). Baixa o estoque em transação e enfileira o processamento, que leva o
+        pedido de approved a processing e depois shipped. Repetir o mesmo actionId devolve 200 sem novo efeito
+        (essencial para o app offline). 409 com code invalid_transition, insufficient_stock ou action_id_conflict (actionId já usado em outro pedido ou em outra decisão).
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [actionId], properties: { actionId: { type: string, format: uuid }, note: { type: string, maxLength: 500 } } } } } }
+      responses: &decision
+        '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /orders/{id}/reject:
+    post:
+      operationId: rejectOrder
+      description: Só manager. Mesmas regras de actionId. Motivo obrigatório.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [actionId, note], properties: { actionId: { type: string, format: uuid }, note: { type: string, minLength: 3, maxLength: 500 } } } } } }
+      responses: *decision
+  /summary:
+    get: { operationId: getSummary, responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Summary' } } } } } }
+components:
+  securitySchemes: { bearer: { type: http, scheme: bearer } }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+  responses:
+    Problem: { description: erro (RFC 9457), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  schemas:
+    ProblemCode: { type: string, enum: [invalid_credentials, unauthenticated, forbidden, not_found, method_not_allowed, validation_failed, invalid_transition, insufficient_stock, action_id_conflict, idempotency_conflict, rate_limited, internal_error] }
+    OrderStatus: { type: string, enum: [pending_approval, approved, processing, shipped, rejected] }
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties: { id: { type: string }, name: { type: string }, email: { type: string }, role: { type: string, enum: [manager, seller] } }
+    Customer:
+      type: object
+      required: [id, name, city]
+      properties: { id: { type: string }, name: { type: string }, city: { type: string } }
+    Product:
+      type: object
+      required: [id, sku, name, priceCents, stock, lowStockThreshold]
+      properties: { id: { type: string }, sku: { type: string }, name: { type: string }, priceCents: { type: integer }, stock: { type: integer, minimum: 0 }, lowStockThreshold: { type: integer } }
+    OrderItem:
+      type: object
+      required: [productId, sku, name, quantity, unitPriceCents]
+      properties: { productId: { type: string }, sku: { type: string }, name: { type: string }, quantity: { type: integer, minimum: 1 }, unitPriceCents: { type: integer } }
+    OrderEvent:
+      type: object
+      required: [type, at, actor, note]
+      properties: { type: { type: string, enum: [created, approved, rejected, processing, shipped] }, at: { type: string, format: date-time }, actor: { type: [string, 'null'], description: null para eventos automáticos }, note: { type: [string, 'null'] } }
+    Order:
+      type: object
+      required: [id, number, status, customer, items, totalCents, createdAt, events]
+      properties:
+        id: { type: string }
+        number: { type: string, pattern: '^PED-\d{4,}$' }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        customer: { $ref: '#/components/schemas/Customer' }
+        items: { type: array, minItems: 1, items: { $ref: '#/components/schemas/OrderItem' } }
+        totalCents: { type: integer }
+        createdAt: { type: string, format: date-time }
+        events: { type: array, items: { $ref: '#/components/schemas/OrderEvent' } }
+    Summary:
+      type: object
+      required: [byStatus, pendingTotalCents, lowStock]
+      properties:
+        byStatus: { type: object, required: [pending_approval, approved, processing, shipped, rejected], additionalProperties: { type: integer } }
+        pendingTotalCents: { type: integer }
+        lowStock: { type: array, items: { $ref: '#/components/schemas/Product' }, description: stock menor ou igual a lowStockThreshold }
+    PageMeta:
+      type: object
+      required: [page, perPage, total]
+      properties: { page: { type: integer }, perPage: { type: integer }, total: { type: integer } }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties: { type: { type: string }, title: { type: string }, status: { type: integer }, code: { $ref: '#/components/schemas/ProblemCode' }, detail: { type: string }, errors: { type: object, additionalProperties: { type: array, items: { type: string } } } }

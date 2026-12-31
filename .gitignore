@@ -1,0 +1,12 @@
+node_modules/
+vendor/
+dist-web/
+dist-http/
+test-results/
+playwright-report/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

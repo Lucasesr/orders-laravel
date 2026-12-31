@@ -1,0 +1,45 @@
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <a class="name" routerLink="/overview">{{ i18n.t('app.name') }}</a>
+      <p class="notice" role="note">{{ i18n.t('app.notice') }}</p>
+    </div>
+    <div class="controls">
+      <div class="segmented" role="group" [attr.aria-label]="i18n.t('app.lang')">
+        @for (l of langs; track l) {
+          <button type="button" [attr.aria-pressed]="i18n.lang() === l" (click)="setLang(l)">{{ l.toUpperCase() }}</button>
+        }
+      </div>
+    </div>
+  </header>
+
+  @if (showNav()) {
+    <nav class="menu" [attr.aria-label]="i18n.t('app.name')">
+      <a routerLink="/overview" routerLinkActive="active">{{ i18n.t('nav.overview') }}</a>
+      <a routerLink="/orders" routerLinkActive="active">{{ i18n.t('nav.orders') }}</a>
+      <a routerLink="/orders/new" routerLinkActive="active">{{ i18n.t('nav.new') }}</a>
+      <a routerLink="/products" routerLinkActive="active">{{ i18n.t('nav.products') }}</a>
+      <span class="who">
+        {{ session.user()?.name }}
+        <button type="button" class="link" (click)="logout()">{{ i18n.t('app.logout') }}</button>
+      </span>
+    </nav>
+  }
+
+  <main id="main" tabindex="-1">
+    <router-outlet />
+  </main>
+
+  <footer class="foot">
+    <a class="home" [href]="i18n.portfolioHome()">{{ i18n.t('app.portfolio') }}</a>
+    <a class="home contact" [href]="i18n.portfolioContact()">{{ i18n.t('app.wantLikeThis') }}</a>
+    <label class="palette">
+      <span>{{ paletteLabel() }}</span>
+      <select (change)="setPalette($any($event.target).value)">
+        @for (p of palettes; track p.id) {
+          <option [value]="p.id" [selected]="p.id === palette">{{ p.name[i18n.lang()] }}</option>
+        }
+      </select>
+    </label>
+  </footer>
+</div>

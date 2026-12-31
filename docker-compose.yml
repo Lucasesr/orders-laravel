@@ -1,0 +1,140 @@
+# Demo Orders (Laravel + Angular). Portas só em 127.0.0.1.
+name: portfolio-orders
+
+x-api: &api
+  build: ./api
+  user: "${UID_HOST:-1000}:${GID_HOST:-1000}"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  environment: &api-env
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_URL: http://localhost:4720
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: warning
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    DB_DATABASE: orders
+    DB_USERNAME: orders
+    DB_PASSWORD: orders
+    QUEUE_CONNECTION: redis
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    REDIS_DB: "0"
+    REDIS_TIMEOUT: "1"
+    REDIS_READ_TIMEOUT: "1"
+    REDIS_MAX_RETRIES: "0"
+    SESSION_DRIVER: array
+    CACHE_STORE: database
+    ORDERS_SHIP_DELAY_SECONDS: "5"
+    ORDERS_FIXTURES_PATH: /contracts/fixtures/orders.json
+  # Resolvedor com 1 tentativa de 1 s: com Redis parado, o nome 'redis' falha em ~1 s em vez de 4 s ou mais.
+  dns_opt: ["timeout:1", "attempts:1"]
+  volumes:
+    - ./contracts:/contracts:ro
+    - appkey:/shared
+  depends_on:
+    init:
+      condition: service_completed_successfully
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root-demo-only
+      MYSQL_DATABASE: orders
+      MYSQL_USER: orders
+      MYSQL_PASSWORD: orders
+    ports: ["127.0.0.1:4722:3306"]
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./db/init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot-demo-only"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  # Fila e Redis. Sem porta no host: só os contêineres do projeto acessam. AOF com fsync a cada escrita (jobs não se perdem).
+  redis:
+    image: redis:8.8.4-alpine3.23
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Gera APP_KEY uma vez, aplica migrações e semeia (só se o banco estiver vazio). Pode rodar de novo sem efeito colateral.
+  init:
+    <<: *api
+    depends_on:
+      mysql:
+        condition: service_healthy
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /shared/app_key ]; then
+          php -r 'echo "base64:".base64_encode(random_bytes(32));' > /shared/app_key
+        fi
+        export APP_KEY="$(cat /shared/app_key)"
+        php artisan migrate --force --no-interaction
+        php artisan db:seed --force --no-interaction
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *api
+    ports: ["127.0.0.1:4720:8000"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/up"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *api
+    command: ["php", "artisan", "queue:work", "redis", "--tries=3", "--sleep=0", "--timeout=30"]
+    # Read timeout maior que block_for (2s) para o BLPOP ocioso não virar erro de leitura.
+    environment:
+      <<: *api-env
+      REDIS_READ_TIMEOUT: "5"
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+
+  # Publica no Redis as mensagens da outbox que ficaram pendentes (Redis estava fora na aprovação).
+  relay:
+    <<: *api
+    command: ["php", "artisan", "outbox:relay"]
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+
+  web:
+    image: nginxinc/nginx-unprivileged:1.30-alpine
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    ports: ["127.0.0.1:4721:8080"]
+    volumes:
+      - ./dist-web:/usr/share/nginx/html/demos/orders-laravel:ro
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/demos/orders-laravel/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  dbdata:
+  redisdata:
+  appkey:

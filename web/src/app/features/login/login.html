@@ -1,0 +1,33 @@
+<section class="login" aria-labelledby="login-title">
+  <h1 id="login-title">{{ i18n.t('login.title') }}</h1>
+  <p class="lede">{{ i18n.t('login.intro') }}</p>
+
+  <div class="profiles">
+    <button type="button" class="profile" [disabled]="busy()" (click)="profile('manager')">
+      <strong>{{ i18n.t('login.asManager') }}</strong>
+      <span>{{ i18n.t('login.asManagerHint') }}</span>
+    </button>
+    <button type="button" class="profile" [disabled]="busy()" (click)="profile('seller')">
+      <strong>{{ i18n.t('login.asSeller') }}</strong>
+      <span>{{ i18n.t('login.asSellerHint') }}</span>
+    </button>
+  </div>
+
+  <form novalidate (ngSubmit)="submit(f)" #f="ngForm" class="stack">
+    <div class="field">
+      <label for="email">{{ i18n.t('login.email') }}</label>
+      <input id="email" name="email" type="email" autocomplete="username" [ngModel]="email()" (ngModelChange)="email.set($event)">
+    </div>
+    <div class="field">
+      <label for="password">{{ i18n.t('login.password') }}</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" [ngModel]="password()" (ngModelChange)="password.set($event)" aria-describedby="login-hint">
+      <small id="login-hint" class="muted">{{ i18n.t('login.passwordHint', { password: demoPassword }) }}</small>
+    </div>
+    @if (fieldError() || error()) {
+      <p class="problem" role="alert">{{ fieldError() ?? error() }}</p>
+    }
+    <div class="actions">
+      <button type="submit" class="primary" [disabled]="busy()">{{ i18n.t('login.submit') }}</button>
+    </div>
+  </form>
+</section>

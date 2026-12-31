@@ -1,0 +1,66 @@
+<section class="page" aria-labelledby="create-title">
+  <header class="page-head">
+    <h1 id="create-title">{{ i18n.t('create.title') }}</h1>
+    <p class="lede">{{ i18n.t('create.intro') }}</p>
+  </header>
+
+  @if (loading()) {
+    <p class="muted" role="status">{{ i18n.t('app.loading') }}</p>
+  } @else if (loadError()) {
+    <p class="problem" role="alert">{{ loadError() }}</p>
+    <button type="button" (click)="load()">{{ i18n.t('app.retry') }}</button>
+  } @else {
+    <form novalidate class="create" (submit)="onSubmit($event)">
+      <div class="field">
+        <label for="customer">{{ i18n.t('create.customer') }}</label>
+        <select id="customer" [value]="customerId()" (change)="customerId.set($any($event.target).value)">
+          <option value="">{{ i18n.t('create.pickCustomer') }}</option>
+          @for (c of customers(); track c.id) {
+            <option [value]="c.id">{{ c.name }} · {{ c.city }}</option>
+          }
+        </select>
+      </div>
+
+      <fieldset class="lines-set">
+        <legend>{{ i18n.t('create.items') }}</legend>
+        @for (line of lines(); track line.key; let i = $index) {
+          <div class="line-edit">
+            <div class="field grow">
+              <label [for]="'product-' + line.key">{{ i18n.t('create.product') }} {{ i + 1 }}</label>
+              <select [id]="'product-' + line.key" [value]="line.productId" (change)="patchLine(line.key, { productId: $any($event.target).value })">
+                <option value="">{{ i18n.t('create.pickProduct') }}</option>
+                @for (p of products(); track p.id) {
+                  <option [value]="p.id">{{ p.name }} · {{ i18n.money(p.priceCents) }}</option>
+                }
+              </select>
+            </div>
+            <div class="field qty">
+              <label [for]="'qty-' + line.key">{{ i18n.t('create.quantity') }}</label>
+              <input [id]="'qty-' + line.key" type="number" inputmode="numeric" min="1" max="100000" step="1" [value]="line.quantity" (input)="patchLine(line.key, { quantity: +$any($event.target).value })">
+            </div>
+            <p class="line-sum num">{{ i18n.money(lineTotal(line)) }}</p>
+            <button type="button" class="ghost small-btn" [disabled]="lines().length === 1" (click)="removeLine(line.key)">{{ i18n.t('create.removeLine') }}</button>
+          </div>
+        }
+        <button type="button" class="ghost" (click)="addLine()">{{ i18n.t('create.addLine') }}</button>
+      </fieldset>
+
+      <p class="estimate"><span>{{ i18n.t('create.estimate') }}</span> <span class="num strong">{{ i18n.money(estimate()) }}</span></p>
+
+      @if (errors().length) {
+        <ul class="problem plain" role="alert">
+          @for (e of errors(); track e) {
+            <li>{{ e }}</li>
+          }
+        </ul>
+      }
+      @if (submitError()) {
+        <p class="problem" role="alert">{{ submitError() }}</p>
+      }
+
+      <div class="actions">
+        <button type="submit" class="primary" [disabled]="busy()">{{ i18n.t('create.submit') }}</button>
+      </div>
+    </form>
+  }
+</section>
